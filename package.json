@@ -1,0 +1,45 @@
+{
+  "name": "pi-usage-bars",
+  "version": "0.1.0",
+  "description": "Subscription quota (5h / weekly / monthly) for opencode-go and Anthropic shown beside the model in the pi footer",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "extension",
+    "usage",
+    "quota",
+    "rate-limit",
+    "opencode",
+    "opencode-go",
+    "anthropic",
+    "claude",
+    "footer"
+  ],
+  "license": "MIT",
+  "author": "Catfish Interactive",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "files": [
+    "extensions",
+    "README.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/pi-usage-bars/index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types tests/usage-bars.test.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Catfish-Interactive/pi-usage-bars.git"
+  },
+  "homepage": "https://github.com/Catfish-Interactive/pi-usage-bars#readme",
+  "bugs": {
+    "url": "https://github.com/Catfish-Interactive/pi-usage-bars/issues"
+  }
+}
