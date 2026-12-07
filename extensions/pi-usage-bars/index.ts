@@ -41,6 +41,8 @@ export interface QuotaReport {
   quotas: Quota[];
   error?: string;
   fetchedAt: number;
+  /** Epoch ms before which the endpoint asked us not to poll again (429 + Retry-After). */
+  retryAt?: number;
 }
 
 type AuthLike = { auth?: { apiKey?: string; headers?: Record<string, string> } } | undefined;
@@ -102,9 +104,29 @@ export function parseAnthropic(json: unknown): Quota[] {
 
 // ─── Fetch ───────────────────────────────────────────────────────────────────
 
+/** Rate limited: carries the wait the server asked for, so polling can back off. */
+class RateLimited extends Error {
+  retryAt: number | undefined;
+  constructor(retryAt: number | undefined) {
+    super("rate limited");
+    this.retryAt = retryAt;
+  }
+}
+
+/** Retry-After is delta-seconds or an HTTP-date; anything else means "no hint". */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  const secs = Number(raw);
+  if (Number.isFinite(secs)) return now + Math.max(0, secs) * 1000;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? at : undefined;
+}
+
 async function getJson(url: string, headers: Record<string, string>): Promise<unknown> {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   const text = await res.text();
+  if (res.status === 429) throw new RateLimited(parseRetryAfter(res.headers.get("retry-after")));
   if (!res.ok) throw new Error(`HTTP ${res.status}${text ? `: ${text.slice(0, 80)}` : ""}`);
   try {
     return JSON.parse(text);
@@ -166,6 +188,7 @@ export async function fetchReport(
     const json = await getJson(spec.url, headers);
     return { ...base, quotas: spec.parse(json) };
   } catch (err) {
+    if (err instanceof RateLimited) return { ...base, quotas: [], error: msg(err), retryAt: err.retryAt };
     return { ...base, quotas: [], error: msg(err) };
   }
 }
@@ -443,7 +466,7 @@ export default function (pi: ExtensionAPI) {
     if (inFlight) return;
 
     const cached = reports.get(id);
-    if (cached && Date.now() - cached.fetchedAt < TTL_MS) {
+    if (cached && Date.now() < (cached.retryAt ?? cached.fetchedAt + TTL_MS)) {
       repaint();
       return;
     }
@@ -452,7 +475,14 @@ export default function (pi: ExtensionAPI) {
     inFlight = true;
     try {
       const report = await fetchReport(spec, (provider2) => ctx.modelRegistry.getProviderAuth(provider2));
-      reports.set(id, report);
+      // Throttled: keep the last known numbers on screen instead of blanking the footer.
+      const prev = reports.get(id);
+      reports.set(
+        id,
+        report.error === "rate limited" && prev?.quotas.length
+          ? { ...prev, fetchedAt: report.fetchedAt, retryAt: report.retryAt }
+          : report,
+      );
       repaint();
     } finally {
       inFlight = false;

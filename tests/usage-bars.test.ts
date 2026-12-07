@@ -7,6 +7,7 @@ import {
   footerCandidates,
   parseAnthropic,
   parseOpencode,
+  parseRetryAfter,
   quotaText,
   renderBar,
   statusFor,
@@ -197,6 +198,41 @@ test("fetchReport reports missing credentials", async () => {
   const report = await fetchReport(PROVIDERS[0], async () => undefined);
   assert.equal(report.error, "not configured");
   assert.deepEqual(report.quotas, []);
+});
+
+// ─── Rate limiting ───────────────────────────────────────────────────────────
+
+test("parseRetryAfter accepts delta-seconds and HTTP-dates", () => {
+  const now = Date.parse("2026-12-07T00:00:00.000Z");
+  assert.equal(parseRetryAfter("120", now), now + 120_000);
+  assert.equal(parseRetryAfter(" 0 ", now), now);
+  assert.equal(parseRetryAfter("Mon, 07 Dec 2026 00:05:00 GMT", now), now + 300_000);
+  assert.equal(parseRetryAfter(null, now), undefined);
+  assert.equal(parseRetryAfter("", now), undefined);
+  assert.equal(parseRetryAfter("soon", now), undefined);
+});
+
+test("fetchReport carries Retry-After from a 429 and ignores other statuses", async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  const auth = async () => ({ auth: { apiKey: "k" } });
+
+  globalThis.fetch = (async () =>
+    new Response("slow down", { status: 429, headers: { "retry-after": "300" } })) as typeof fetch;
+  const before = Date.now();
+  const throttled = await fetchReport(PROVIDERS[1], auth);
+  assert.equal(throttled.error, "rate limited");
+  assert.ok(throttled.retryAt! >= before + 300_000 && throttled.retryAt! <= Date.now() + 300_000);
+
+  globalThis.fetch = (async () => new Response("", { status: 429 })) as typeof fetch;
+  assert.equal((await fetchReport(PROVIDERS[1], auth)).retryAt, undefined);
+
+  globalThis.fetch = (async () => new Response("nope", { status: 500 })) as typeof fetch;
+  const failed = await fetchReport(PROVIDERS[1], auth);
+  assert.equal(failed.error, "HTTP 500: nope");
+  assert.equal(failed.retryAt, undefined);
 });
 
 test("fetchReport surfaces auth failures", async () => {
