@@ -7,6 +7,7 @@ import {
   footerCandidates,
   parseAnthropic,
   parseOpencode,
+  parseOpenAI,
   parseRetryAfter,
   quotaText,
   renderBar,
@@ -69,6 +70,22 @@ test("parseAnthropic rejects a payload without quota windows", () => {
   assert.throws(() => parseAnthropic({}), /missing quota windows/);
 });
 
+test("parseOpenAI identifies windows by duration and converts reset timestamps", () => {
+  const quotas = parseOpenAI({ rate_limit: {
+    primary_window: { used_percent: 34, limit_window_seconds: 604800, reset_at: 1800000000 },
+    secondary_window: { used_percent: 12, limit_window_seconds: 18000, reset_at: 1800000100 },
+  } });
+  assert.deepEqual(quotas, [
+    { key: "w", pct: 34, resetsAt: 1800000000000 },
+    { key: "5h", pct: 12, resetsAt: 1800000100000 },
+  ]);
+  assert.deepEqual(parseOpenAI({ rate_limit: { primary_window: { used_percent: 0, limit_window_seconds: 2592000 }, secondary_window: null } }), [
+    { key: "30d", pct: 0, resetsAt: undefined },
+  ]);
+  assert.throws(() => parseOpenAI({ rate_limit: {} }), /missing quota windows/);
+  assert.throws(() => parseOpenAI({ rate_limit: { primary_window: { used_percent: 5 } } }), /missing quota windows/);
+});
+
 // ─── Formatting ──────────────────────────────────────────────────────────────
 
 const goReport: QuotaReport = {
@@ -119,11 +136,13 @@ test("renderBar fills proportionally and clamps", () => {
 const reports = new Map([
   [goReport.id, goReport],
   [claudeReport.id, claudeReport],
+  ["openai-codex", { ...claudeReport, id: "openai-codex", label: "Codex" }],
 ]);
 
 test("statusFor shows only the selected provider", () => {
   assert.match(statusFor(reports, "opencode-go"), /^Go /);
   assert.match(statusFor(reports, "anthropic"), /^Claude /);
+  assert.match(statusFor(reports, "openai-codex"), /^Codex /);
 });
 
 test("statusFor hides quota for unrelated providers", () => {
@@ -193,6 +212,27 @@ test("sumUsage totals assistant, usage, toolResult and summary entries", () => {
 });
 
 // ─── fetchReport (no network) ────────────────────────────────────────────────
+
+test("fetchReport sends Codex OAuth token and account ID", async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const token = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account-1" } })).toString("base64url")}.signature`;
+  const spec = PROVIDERS.find((p) => p.id === "openai-codex")!;
+  globalThis.fetch = (async (url, options) => {
+    assert.equal(url, "https://chatgpt.com/backend-api/wham/usage");
+    const headers = new Headers(options?.headers);
+    assert.equal(headers.get("authorization"), `Bearer ${token}`);
+    assert.equal(headers.get("chatgpt-account-id"), "account-1");
+    return Response.json({ rate_limit: { primary_window: { used_percent: 12, limit_window_seconds: 18000 } } });
+  }) as typeof fetch;
+  const report = await fetchReport(spec, async (provider) => {
+    assert.equal(provider, "openai-codex");
+    return { auth: { apiKey: token } };
+  });
+  assert.deepEqual(report.quotas, [{ key: "5h", pct: 12, resetsAt: undefined }]);
+  const missing = await fetchReport(spec, async () => ({ auth: { apiKey: "header.e30.signature" } }));
+  assert.match(missing.error!, /missing ChatGPT account ID/);
+});
 
 test("fetchReport reports missing credentials", async () => {
   const report = await fetchReport(PROVIDERS[0], async () => undefined);

@@ -4,6 +4,7 @@
  * Windows shown:
  *   opencode-go  rolling (5h) / weekly / monthly
  *   anthropic    five_hour (5h) / seven_day (weekly)
+ *   openai-codex subscription windows (typically 5h / weekly)
  *
  * Display is scoped to the selected model: a quota line appears only while a
  * model from one of these providers is active, and it is placed on the right
@@ -102,6 +103,21 @@ export function parseAnthropic(json: unknown): Quota[] {
   return quotas;
 }
 
+/** Codex usage windows identify their duration in seconds, regardless of ordering. */
+export function parseOpenAI(json: unknown): Quota[] {
+  const rateLimit = (json as Record<string, any>)?.rate_limit;
+  const quotas: Quota[] = [];
+  for (const w of [rateLimit?.primary_window, rateLimit?.secondary_window]) {
+    if (!w || !Number.isFinite(w.used_percent) || !Number.isFinite(w.limit_window_seconds) || w.limit_window_seconds <= 0) continue;
+    const seconds = w.limit_window_seconds;
+    const key = seconds === 604800 ? "w" : seconds % 86400 === 0 ? `${seconds / 86400}d` : seconds % 3600 === 0 ? `${seconds / 3600}h` : `${seconds}s`;
+    const resetsAt = typeof w.reset_at === "number" && Number.isFinite(w.reset_at) ? w.reset_at * 1000 : undefined;
+    quotas.push({ key, pct: w.used_percent, resetsAt });
+  }
+  if (quotas.length === 0) throw new Error("response missing quota windows");
+  return quotas;
+}
+
 // ─── Fetch ───────────────────────────────────────────────────────────────────
 
 /** Rate limited: carries the wait the server asked for, so polling can back off. */
@@ -157,6 +173,13 @@ export const PROVIDERS: Array<{
     extraHeaders: { "anthropic-beta": "oauth-2025-04-20" },
     parse: parseAnthropic,
   },
+  {
+    id: "openai-codex",
+    label: "Codex",
+    url: "https://chatgpt.com/backend-api/wham/usage",
+    extraHeaders: {},
+    parse: parseOpenAI,
+  },
 ];
 
 export async function fetchReport(
@@ -185,6 +208,12 @@ export async function fetchReport(
   };
 
   try {
+    if (spec.id === "openai-codex") {
+      const payload = JSON.parse(Buffer.from(apiKey.split(".")[1] || "", "base64url").toString("utf8"));
+      const accountId = payload?.["https://api.openai.com/auth"]?.chatgpt_account_id;
+      if (typeof accountId !== "string" || !accountId) throw new Error("missing ChatGPT account ID");
+      headers["ChatGPT-Account-Id"] = accountId;
+    }
     const json = await getJson(spec.url, headers);
     return { ...base, quotas: spec.parse(json) };
   } catch (err) {
@@ -671,7 +700,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("usage", {
-    description: "Show subscription quota for opencode-go and Anthropic (5h / weekly / monthly)",
+    description: "Show subscription quota for opencode-go, Anthropic and OpenAI Codex",
     handler: async (_args, ctx) => {
       uiCtx = ctx;
       panelOpen = !panelOpen;
