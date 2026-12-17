@@ -1,6 +1,8 @@
 # pi-usage-bars
 
-Subscription quota for **opencode-go**, **Anthropic (Claude)** and **OpenAI Codex** in the [pi](https://pi.dev) footer, placed on the right next to the model and effort/thinking text.
+Subscription quota for **opencode-go**, **Anthropic (Claude)** and **OpenAI Codex (`openai-codex`)** in the [pi](https://pi.dev) footer, placed on the right next to the model and effort/thinking text.
+
+OpenAI usage is shown only for models using pi's `openai-codex` provider with a Codex subscription login. Pi's separate `openai` provider, including its ChatGPT login and API keys, is not supported.
 
 ```
 ~/Projects/my-app (main)                              ↑12.3k ↓4.1k R88k 23.4%/200k
@@ -67,7 +69,7 @@ So whatever you did in `/login` is what gets used, including OAuth refresh. The 
 
 ### Caveats
 
-- Codex usage requires a ChatGPT subscription login via pi's `openai-codex` provider, not an OpenAI Platform API key. Its usage endpoint is undocumented and may change.
+- Codex usage requires a ChatGPT subscription login via pi's `openai-codex` provider. Its usage endpoint is undocumented and may change.
 - The extension installs a **custom footer**, replacing pi's built-in one so the quota can sit beside the model text. It reproduces the built-in layout (cwd + branch + session name, token totals, cache-hit rate, cost, context usage, and other extensions' `setStatus` lines) but does **not** show pi's `(auto)` auto-compact marker or virtual-model routing arrow.
 - If another extension calls `ui.setFooter()` after this one, that footer wins and the quota line is not rendered.
 
