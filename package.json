@@ -1,7 +1,7 @@
 {
   "name": "pi-usage-bars",
   "version": "0.1.0",
-  "description": "Subscription quota (5h / weekly / monthly) for opencode-go and Anthropic shown beside the model in the pi footer",
+  "description": "Subscription quota (5h / weekly / monthly) for opencode-go, Anthropic and OpenAI Codex shown beside the model in the pi footer",
   "keywords": [
     "pi-package",
     "pi",
@@ -13,6 +13,8 @@
     "opencode-go",
     "anthropic",
     "claude",
+    "openai",
+    "codex",
     "footer"
   ],
   "license": "MIT",

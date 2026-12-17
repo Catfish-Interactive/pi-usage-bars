@@ -1,6 +1,6 @@
 # pi-usage-bars
 
-Subscription quota for **opencode-go** and **Anthropic (Claude)** in the [pi](https://pi.dev) footer, placed on the right next to the model and effort/thinking text.
+Subscription quota for **opencode-go**, **Anthropic (Claude)** and **OpenAI Codex** in the [pi](https://pi.dev) footer, placed on the right next to the model and effort/thinking text.
 
 ```
 ~/Projects/my-app (main)                              ↑12.3k ↓4.1k R88k 23.4%/200k
@@ -29,8 +29,9 @@ Requires pi 1.8+ and Node 22.6+.
 |---|---|---|
 | `opencode-go` | rolling **5h**, **weekly**, **monthly** | `GET https://opencode.ai/zen/go/v1/usage` |
 | `anthropic` | **5h** (`five_hour`), **weekly** (`seven_day`) | `GET https://api.anthropic.com/api/oauth/usage` |
+| `openai-codex` | Subscription windows, typically **5h** and **weekly** | `GET https://chatgpt.com/backend-api/wham/usage` |
 
-Anthropic exposes no monthly window, so none is shown for Claude.
+Anthropic exposes no monthly window, so none is shown for Claude. Codex windows depend on the subscription; their labels reflect the durations reported by OpenAI.
 
 Each window renders as `<label> <pct>%(<time until reset>)`, colour-coded by utilization: green below 50%, yellow at 50%+, red at 80%+.
 
@@ -53,6 +54,7 @@ No config file, no separate token, nothing to keep in sync. Credentials are reso
 ```ts
 ctx.modelRegistry.getProviderAuth("opencode-go")   // { auth: { apiKey, headers } }
 ctx.modelRegistry.getProviderAuth("anthropic")     // OAuth access token, refreshed by pi
+ctx.modelRegistry.getProviderAuth("openai-codex")   // ChatGPT OAuth access token, refreshed by pi
 ```
 
 So whatever you did in `/login` is what gets used, including OAuth refresh. The extension never reads another application's credential store.
@@ -65,6 +67,7 @@ So whatever you did in `/login` is what gets used, including OAuth refresh. The 
 
 ### Caveats
 
+- Codex usage requires a ChatGPT subscription login via pi's `openai-codex` provider, not an OpenAI Platform API key. Its usage endpoint is undocumented and may change.
 - The extension installs a **custom footer**, replacing pi's built-in one so the quota can sit beside the model text. It reproduces the built-in layout (cwd + branch + session name, token totals, cache-hit rate, cost, context usage, and other extensions' `setStatus` lines) but does **not** show pi's `(auto)` auto-compact marker or virtual-model routing arrow.
 - If another extension calls `ui.setFooter()` after this one, that footer wins and the quota line is not rendered.
 
